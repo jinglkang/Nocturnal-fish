@@ -17,7 +17,6 @@ nohup perl prepare_input_paml_parallel.pl Target_orthologous_list_rep.txt >prepa
 wc -l final_orth_input_paml.txt 
 # 剩下6个基因：OG0005031 (OPSD), OG0002759 (BHE40) , OG0005661 (NFIL3), OG0003231 (HLF), OG0014738 (OPSR2), OG0012368 (NFIL3)
 
-
 # 使用Hyphy进行正选择和Relax选择压力分析，CASStools进行位点趋同分析
 # 使用R只保留系统发育树的目标物种
 # less final_alignment.fa|grep '>'|perl -alne 's/>//;print' > keep_species.txt
@@ -42,6 +41,8 @@ ct discovery -a final_alignment_pep.fa -t config.tab -o discovery.output --fmt f
 
 # 整合成一个脚本
 perl temp2.pl # 未发现这些基因存在patter1的convergence
+# h2076@h2076 Wed Sep 30 2026 11:05:30 ~/Nocturnal_fish/Orthologous/pep/OrthoFinder/Results_Jan15/Orthogroups/paml_input
+perl Run_caas.pl
 
 # 富集分析
 # 首先将Uniprot ID转换成Entrez gene symbols
@@ -56,7 +57,8 @@ less final_orth_input_paml_anno.txt|perl -alne 'my @a=split /\|/, $F[2];print "$
 less Hyphy_PSGs_anno.txt|perl -alne 'my @a=split /\|/, $F[1];print "$a[1]"' > Hyphy_PSGs_anno_UniID.txt
 
 # Relax
-less Hyphy_relax_genes_fdr_sig_anno.txt|perl -alne 'my @a=split /\|/, $F[1];print "$a[1]"' > Hyphy_relax_anno_UniID.txt
+less Hyphy_relax_genes_fdr_sig_anno.txt|perl -alne '@F=split /\t/;my @a=split /\|/, $F[1];print "$a[1]" if $F[3] > 1' > Hyphy_Intensified_UniID.txt # 201 genes
+less Hyphy_relax_genes_fdr_sig_anno.txt|perl -alne '@F=split /\t/; my @a=split /\|/, $F[1];print "$a[1]" if $F[3] < 1' > Hyphy_relaxation_UniID.txt # 81 genes
 
 # caas
 # (base) kangjingliang@KangdeMacBook-Pro-2 二  9 22 2026 11:10:18 ~/Documents/2025/Nocturnal_fish/caas
@@ -165,6 +167,42 @@ sub build_dius {
 }
 ```
 
+```Run_caas.pl
+#!/usr/bin/perl
+use strict;
+use warnings;
+use Getopt::Long;
+use Parallel::ForkManager;
+
+my $list=$ARGV[0]; # The list
+my $outd="CAAS";
+unless (-d $outd) {
+    mkdir $outd;
+}
+
+# ct discovery -a final_alignment_pep.fa -t ../config.tab -o discovery.output --fmt fasta
+
+my @cmds;
+open LIST, $list or die "can not open $list\n";
+while (<LIST>) {
+    chomp;
+    my @a=split;
+    my $orth=$a[0];
+    my $alig="$orth/final_alignment_pep.fa"; # the alignment
+    my $outl="$outd/$orth"."_caas.txt";
+    my $cmd ="ct discovery -a $alig -t config.tab -o $outl --fmt fasta";
+#   print "$cmd\n";
+    push @cmds, $cmd;
+}
+
+my $manager = new Parallel::ForkManager(80);
+foreach my $cmd (@cmds) {
+    $manager->start and next;
+    system($cmd);
+    $manager->finish;
+}
+$manager -> wait_all_children;
+```
 
 # Compare dN/dS between cardinalfish and diurnal fish species
 ## 基于之前paml的free-ratio的结果
@@ -181,6 +219,17 @@ perl Extract_pvalue.pl > dNdS_pvalue.txt
 Get_FDR.R # 得到wilcox_results_FDR.txt
 # 添加注释信息
 # wilcox_results_FDR_anno.txt
+# ID convertion
+# (base) kangjingliang@KangdeMBP-2 三  9 23 2026 16:26:02 ~/Documents/2025/Nocturnal_fish/paml_FreeRatio
+less wilcox_results_FDR_anno.txt|perl -alne 'next if /OrthId/;my @a=split /\|/, $F[8];print $a[1]'|less
+
+less wilcox_results_FDR_anno.txt|perl -alne 'next if /OrthId/;if ($F[2] eq ">" && $F[4]<=0.05){my @a=split /\|/, $F[8];print $a[1]}'|less
+
+# For plot
+# (base) kangjingliang@KangdeMBP-2 四  9 24 2026 16:09:04 ~/Documents/2025/Nocturnal_fish
+perl Convert_ID.pl paml_FreeRatio/wilcox_results_FDR_anno.txt 8 > wilcox_results_FDR_anno_plot.txt
+# 挑选基因进行作图
+cat OG0000385_FreeRatio.txt OG0005880_FreeRatio.txt OG0008871_FreeRatio.txt OG0009520_FreeRatio.txt OG0013610_FreeRatio.txt |perl -alne '$i++; if (/^Orth_id/){print if $i==1}else{print}' > ../Free_ratio_genes_plot.txt
 ```
 
 ```Get_FDR.R
@@ -198,3 +247,50 @@ write.table(dNdS,
             row.names = FALSE)
 summary(dNdS$Pvalue)
 ```
+
+# Positively selected genes in cardinalfish species
+## 挑选基因画图
+```bash
+# GRK1: 57, 184, 285, 292, 425
+# (base) kangjingliang@KangdeMBP-2 五  9 25 2026 21:57:11 ~/Documents/2025/Nocturnal_fish/Hyphy_PSGs
+perl Sort_species_align.pl OG0002364 > OG0002364_GRK1_alignment_pep.fa
+# 序列比对的图，画出来也说明不了什么问题
+```
+
+# Genes with caas in cardinalfish species
+
+## 挑选基因画图
+```bash
+# OG0000296_CNGB1: 119
+# (base) kangjingliang@KangdeMBP-2 一  9 28 2026 11:30:36 ~/Documents/2025/Nocturnal_fish/caas
+perl Sort_species_align.pl OG0000296 > OG0000296_CNGB1_alignment_pep.fa
+
+# OG0007485_RGS16: 79
+perl Sort_species_align.pl OG0007485 > OG0007485_RGS16_alignment_pep.fa
+
+# OG0008626_RGS9: 443, 444, 445, 446, 447
+perl Sort_species_align.pl OG0008626 > OG0008626_RGS9_alignment_pep.fa
+
+# OG0009520_LRIT3: 40, 95
+perl Sort_species_align.pl OG0009520 > OG0009520_LRIT3_alignment_pep.fa
+
+# OG0010284_KCNV2: 93
+perl Sort_species_align.pl OG0010284 > OG0010284_KCNV2_alignment_pep.fa
+
+# OG0012846_RORB: 51
+perl Sort_species_align.pl OG0012846 > OG0012846_RORB_alignment_pep.fa
+
+# OG0013962_VIP: 44, 66
+perl Sort_species_align.pl OG0013962 > OG0013962_VIP_alignment_pep.fa
+```
+
+
+
+
+
+
+
+
+
+
+
